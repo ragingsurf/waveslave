@@ -1889,6 +1889,20 @@ addEventListener("hashchange", () => switchSpot(location.hash.slice(1)));
 // on that account. Taiwan used to say boardshorts all year whatever the water.
 function suitFor(water, air, kt) { const k = [24,20,16,12,-99].findIndex(c => water >= c);
   return k < 3 && (air != null && air < 25 || kt != null && kt >= 15) ? k+1 : k; }
+// The hours after the buoy's last reading still run on the forecast, which can miss what the buoy is measuring right now (Nov 29: the
+// forecast said 2.1 m at 10.1 s, the Chenggong buoy 1.9 m at 8.2 s, so Donghe's 10:00 read PRIMO while Right now read Fair). Those hours
+// lean on the last reading: the forecast's height (by ratio, kept within 0.5-2) and period (by difference) move toward what the buoy
+// measured, fully at the reading and fading back to the plain forecast NOWCAST_H hours later. Only the rating and the Best line use it;
+// the chart keeps drawing the forecast.
+const NOWCAST_H = 6;
+function nowcast(x, last, base){ // x: a forecast hour {t,h,p}; last: the last buoy reading {t,h,p}; base: the forecast hour at that reading
+  const f = 1 - (x.t-last.t)/(NOWCAST_H*36e5); if(!(f>0 && f<1) || !base || !(base.h>0) || last.p==null) return null;
+  return {h: x.h*(1+(Math.max(0.5, Math.min(2, last.h/base.h))-1)*f), p: x.p+(last.p-base.p)*f};
+}
+// Wind clean enough for PRIMO (Bryan, Nov 29): near-calm (under 3 kt, rain counted at half, the score's glassy) or offshore (from within 55° of
+// the spot's offshore direction, the same as windKind's "off"). No wind, or no direction above 3 kt, is not clean.
+function primoWind(w, off){ if(!w) return false; const kt = w.sky==="Rain" ? w.kt/2 : w.kt; if(kt<3) return true; if(w.from==null) return false;
+  return Math.abs(((w.from-off)%360+540)%360-180) <= 55; }
 function boot(SPOT){
 const DATA = Object.assign({updated:ALL.updated}, ALL.spots[SPOT]);
 const TZ = (DATA.tz||8)*3600e3; // the spot's own clock for display: UTC+8 Taiwan, UTC+9 Japan
@@ -1966,8 +1980,11 @@ function score(h,p,w,off=DATA.off){
 const RATE = [["Flat","var(--muted)"],["Poor","var(--bad)"],["Fair","var(--fair)"],["Good","var(--good)"],["Firing","var(--buoy)"]].map(([n,c]) => [T(n),c]);
 const rate = s => s<=1?0 : s<=3?1 : s<=5?2 : s<=6?3 : 4;
 // Hours already past are rated on what the buoy measured, where it has a reading.
+const lastB = [...bObs].reduce((a,[t,b]) => t<=nowMs && b.p!=null && (!a || t>a.t) ? {t, ...b} : a, null);
+const lastBase = lastB && hours.find(x => x.t===lastB.t);
 hours.forEach(x => { x.w = windAt(x.t); const b = x.t<=nowMs ? bObs.get(x.t) : null; if(b) x.b = b;
-  x.s = b && b.p!=null ? score(b.h*exposure(b.dir!=null?b.dir:x.dir),b.p,x.w) : score(x.h*exposure(x.dir),x.p,x.w); });
+  const nc = !b && lastB ? nowcast(x, lastB, lastBase) : null; if(nc) x.nc = nc;
+  x.s = b && b.p!=null ? score(b.h*exposure(b.dir!=null?b.dir:x.dir),b.p,x.w) : nc ? score(nc.h*exposure(x.dir),nc.p,x.w) : score(x.h*exposure(x.dir),x.p,x.w); });
 const hourByT = new Map(hours.map(x=>[x.t,x]));
 const isDay = (t,key) => { const s=DATA.sun[key]; if(!s) return true; const hm=hhmm(t); return hm>=s.first && hm<=s.last; };
 
@@ -2095,14 +2112,17 @@ const dayInfo = dayKeys.map(key => {
   // PRIMO never goes on an hour that has already passed.
   const ahead = pool.filter(x=>x.t >= nowMs-nowMs%36e5), past = !ahead.length, cand = past ? pool : ahead, top = best(cand);
   // PRIMO only goes on a Good or Firing hour (Bryan, Oct 14); a Fair or worse best hour just reads "Best".
-  const primo = !past && rate(top.s)>=3;
+  // And only with clean wind (Bryan, Nov 29): near-calm (under 3 kt, the same glassy as the score) or offshore. Cross-shore, onshore,
+  // a direction the station didn't send, or no wind at all is never PRIMO.
+  const clean = q => primoWind(q.w, DATA.off);
+  const primo = !past && rate(top.s)>=3 && clean(top);
+  // A PRIMO window only takes in Good or Firing hours with clean wind (Bryan, Oct 18 and Nov 29), so it never stretches over a Poor or windy hour.
+  const fits = q => !primo || rate(q.s)>=3 && clean(q);
   // The window grows out from the best hour over back-to-back hours with the same score.
   let lo = cand.indexOf(top), hi = lo;
-  while(lo>0 && cand[lo-1].s>=top.s && cand[lo].t-cand[lo-1].t<=36e5) lo--;
-  while(hi<cand.length-1 && cand[hi+1].s>=top.s && cand[hi+1].t-cand[hi].t<=36e5) hi++;
+  while(lo>0 && cand[lo-1].s>=top.s && cand[lo].t-cand[lo-1].t<=36e5 && fits(cand[lo-1])) lo--;
+  while(hi<cand.length-1 && cand[hi+1].s>=top.s && cand[hi+1].t-cand[hi].t<=36e5 && fits(cand[hi+1])) hi++;
   // The window is always at least 2 hours (Bryan, Oct 14): a lone best hour takes in its better-scoring neighbour.
-  // A PRIMO window only takes in a Good or Firing neighbour (Bryan, Oct 18), so it never stretches over a Poor hour.
-  const fits = q => !primo || rate(q.s)>=3;
   if(lo===hi){ const prev = lo>0 && cand[lo].t-cand[lo-1].t<=36e5 && fits(cand[lo-1]) ? cand[lo-1] : null, next = hi<cand.length-1 && cand[hi+1].t-cand[hi].t<=36e5 && fits(cand[hi+1]) ? cand[hi+1] : null;
     if(next && (!prev || next.s>=prev.s)) hi++; else if(prev) lo--; }
   const win = {a: cand[lo].t, b: cand[hi].t, hs: cand.slice(lo,hi+1)};
@@ -2243,7 +2263,7 @@ function drawDay(){
     : isJa() ? (near ? dn+"、" : "")+dt0.toLocaleDateString("ja-JP",{month:"long",day:"numeric",timeZone:"UTC"})+(near ? "" : " "+dt0.toLocaleDateString("ja-JP",{weekday:"long",timeZone:"UTC"}))
     : near ? dn+", "+dt0.toLocaleDateString("en",{month:"short",day:"numeric",timeZone:"UTC"})
     : dt0.toLocaleDateString("en",{weekday:"long",month:"short",day:"numeric",timeZone:"UTC"});
-  const r = rate(top.s), tv = top.b && top.b.p!=null ? top.b : top;
+  const r = rate(top.s), tv = top.b && top.b.p!=null ? top.b : top.nc || top;
   document.getElementById("best").innerHTML = isZh() ? (d.hasWind
     ? `${d.past?"最佳時段已過":"最佳時段"} ${win.a<win.b?`<b class="mono">${hhmm(win.a)}–${hhmm(win.b+36e5)}</b>`:`約 <b class="mono">${hhmm(top.t)}</b>`}：${r1(tv.h)} m、${r1(tv.p)} s${top.w?`，${Math.round(top.w.kt)} kt ${KIND[windKind(top.w.from)][0]}`:""} · <span style="color:${RATE[r][1]};font-weight:600">${RATE[r][0]}</span>`
     : `浪最大約在 <b class="mono">${hhmm(top.t)}</b>：${r1(top.h)} m、${r1(top.p)} s`)

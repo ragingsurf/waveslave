@@ -428,6 +428,14 @@ const CHECKS = {
     const want = [[1.97, 8.76], [1.5, 10], null, null, null];
     if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`nowcast gives ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   },
+  // PRIMO needs clean wind (Bryan, Nov 29): near-calm (under 3 kt, rain at half) or offshore; cross-shore, onshore, no direction or no wind never.
+  async primoWind(open) {
+    const page = await open({ spot: "donghe" });
+    const got = await page.evaluate(() => [{kt: 2, from: 90}, {kt: 5, from: 90, sky: "Rain"}, {kt: 4, from: 280}, {kt: 19, from: 320}, {kt: 4, from: 10},
+      {kt: 19, from: 45}, {kt: 8, from: null}, null].map(w => primoWind(w, 280)));
+    const want = [true, true, true, true, false, false, false, false];
+    if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`primoWind gives ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  },
   // On the Forecast page the tide line says "Model tide" at a South Pacific spot that takes the tide model (Salani), and not at one that takes
   // NOAA's tides (Cloudbreak), at Papua New Guinea's and Vanuatu's spots, which all take the model (Lido, Pango Point), and in Baja at a spot
   // south of Ensenada (Cerritos) but not at one that takes NOAA's (K-38).

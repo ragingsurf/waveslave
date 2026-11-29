@@ -417,6 +417,17 @@ const CHECKS = {
     const names = ["boardshorts","springsuit","3/2 wetsuit","4/3 wetsuit","5/4 wetsuit and hood"];
     if (k != null && !t.includes("Water · " + names[k]) && !t.includes("Water · " + names[Math.min(k+1, 4)])) throw new Error(`Donghe's card reads "${t}", want ${names[k]}`);
   },
+  // The hours after the buoy's last reading lean on it: the forecast's height (by ratio, within 0.5-2) and period (by difference) move to what the
+  // buoy measured, fading back to the plain forecast 6 hours on (Nov 29: forecast 2.1 m at 10.1 s, buoy 1.9 m at 8.2 s two hours before, so the
+  // 10:00 hour read Good and PRIMO while Right now read Fair). The buoy's own hour, hours from 6 on and a reading with no period are left alone.
+  async nowcastLean(open) {
+    const page = await open({ spot: "donghe" });
+    const got = await page.evaluate(() => { const H = 36e5, last = {t: 0, h: 1.9, p: 8.19}, base = {t: 0, h: 2.1, p: 10.2}, r = v => v && [+v.h.toFixed(2), +v.p.toFixed(2)];
+      return [r(nowcast({t: 2*H, h: 2.1, p: 10.1}, last, base)), r(nowcast({t: 3*H, h: 1.0, p: 12}, {t: 0, h: 3, p: 8}, {t: 0, h: 1, p: 12})),
+        nowcast({t: 0, h: 2.1, p: 10.2}, last, base), nowcast({t: 6*H, h: 2.1, p: 10.1}, last, base), nowcast({t: 2*H, h: 2.1, p: 10.1}, {t: 0, h: 1.9, p: null}, base)]; });
+    const want = [[1.97, 8.76], [1.5, 10], null, null, null];
+    if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`nowcast gives ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  },
   // On the Forecast page the tide line says "Model tide" at a South Pacific spot that takes the tide model (Salani), and not at one that takes
   // NOAA's tides (Cloudbreak), at Papua New Guinea's and Vanuatu's spots, which all take the model (Lido, Pango Point), and in Baja at a spot
   // south of Ensenada (Cerritos) but not at one that takes NOAA's (K-38).

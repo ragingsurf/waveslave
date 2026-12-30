@@ -869,27 +869,26 @@ const CHECKS = {
       days: document.querySelectorAll("#days .day").length, chart: document.querySelectorAll("#chart path").length }));
     if (drew.h === "–" || !drew.facts || !drew.days || !drew.chart) throw new Error(`with the coach on and its backend unreachable the page didn't draw: ${JSON.stringify(drew)}`);
   },
-  // "← Forecast" sits top left on the full-screen map, clear of the top buttons, and takes the page back to Forecast (Bryan, Dec 30). The ⛶ under
-  // the zoom buttons hides every other button so the whole map shows, and a second tap brings them back; leaving the map brings them back too.
+  // The round ← sits top left on the full-screen map, on the top row clear of the top buttons, and takes the page back to Forecast (Bryan, Dec 30).
+  // There is no ⛶ there: a drag along the time bar fades the other buttons (the time bar and its label stay) so the whole map shows, and letting
+  // go brings them back; a tap on the time bar doesn't.
   async backButton(open) {
     const page = await open({ ...home("tw") });
-    const look = () => page.evaluate(() => { const r = s => { const e = document.querySelector(s), b = e.getBoundingClientRect(), cs = getComputedStyle(e); return { x: b.left, y: b.top, r: b.right, b: b.bottom, seen: cs.visibility === "visible" && +cs.opacity > 0.5 && b.width > 0 }; };
-      return { back: r("#wsBack"), bar: r("#wsLayers"), zin: r("#wsIn"), tl: r("#wsTl"), fs: r("#wsFs"), label: document.getElementById("wsFs").getAttribute("aria-label"), clean: document.getElementById("viewWs").classList.contains("clean") }; });
+    const look = () => page.evaluate(() => { const r = s => { const e = document.querySelector(s), b = e.getBoundingClientRect(), cs = getComputedStyle(e); return { x: b.left, y: b.top, r: b.right, b: b.bottom, seen: cs.display !== "none" && cs.visibility === "visible" && +cs.opacity > 0.5 && b.width > 0 }; };
+      return { back: r("#wsBack"), bar: r("#wsLayers button"), zin: r("#wsIn"), fs: r("#wsFs"), tl: r("#wsTl"), time: r("#wsTime"), scrub: document.getElementById("viewWs").classList.contains("scrub") }; });
     let a = await look();
-    if (!a.back.seen || a.back.x > 20 || a.back.y > 20) throw new Error(`"← Forecast" is at ${a.back.x},${a.back.y}${a.back.seen ? "" : " and hidden"}, want it showing top left`);
-    const firstBar = await page.evaluate(() => { const b = document.querySelector("#wsLayers button").getBoundingClientRect(); return { x: b.left, y: b.top }; });
-    if (firstBar.y < a.back.b && firstBar.x < a.back.r) throw new Error(`the first top button at ${firstBar.x},${firstBar.y} overlaps "← Forecast" (right ${a.back.r}, bottom ${a.back.b})`);
-    if (a.zin.y < a.bar.b) throw new Error(`the zoom buttons start at ${a.zin.y}px, above the top buttons' bottom ${a.bar.b}px`);
-    if (a.label !== "Hide buttons") throw new Error(`the ⛶ button reads "${a.label}", want "Hide buttons"`);
-    await page.click("#wsFs"); await page.waitForTimeout(400); a = await look();
-    if (!a.clean || a.back.seen || a.bar.seen || a.zin.seen || a.tl.seen || !a.fs.seen || a.label !== "Show buttons") throw new Error(`after a tap on ⛶: ${JSON.stringify(a)}, want only it showing, reading "Show buttons"`);
-    await page.click("#wsFs"); await page.waitForTimeout(400); a = await look();
-    if (a.clean || !a.back.seen || !a.bar.seen || !a.zin.seen || !a.tl.seen) throw new Error(`after a second tap on ⛶ the buttons didn't all come back: ${JSON.stringify(a)}`);
-    await page.click("#wsFs"); await page.waitForTimeout(400); await page.keyboard.press("Escape"); await settle(page);
-    await page.click('.tabs button[data-v="ws"]'); await page.waitForFunction(() => !document.getElementById("viewWs").hidden); await settle(page); a = await look();
-    if (a.clean || !a.back.seen) throw new Error("buttons left hidden, the map opened again with them still hidden");
+    if (!a.back.seen || a.back.x > 20 || a.back.y > 20) throw new Error(`the ← is at ${a.back.x},${a.back.y}${a.back.seen ? "" : " and hidden"}, want it showing top left`);
+    if (a.bar.y < a.back.b && a.bar.x < a.back.r) throw new Error(`the first top button at ${a.bar.x},${a.bar.y} overlaps the ← (right ${a.back.r}, bottom ${a.back.b})`);
+    if (a.fs.seen) throw new Error("the ⛶ button shows on the full-screen map, want it gone");
+    const tl = await page.locator("#wsTl").boundingBox(), y = tl.y + tl.height/2;
+    await page.mouse.click(tl.x + tl.width*0.3, y); await page.waitForTimeout(400); a = await look();
+    if (a.scrub || !a.back.seen || !a.zin.seen) throw new Error("a tap on the time bar faded the buttons, want only a drag to");
+    await page.mouse.move(tl.x + tl.width*0.2, y); await page.mouse.down(); await page.mouse.move(tl.x + tl.width*0.5, y, { steps: 5 }); await page.waitForTimeout(400); a = await look();
+    if (!a.scrub || a.back.seen || a.bar.seen || a.zin.seen || !a.tl.seen || !a.time.seen) throw new Error(`while dragging the time bar: ${JSON.stringify(a)}, want only the time bar and its label showing`);
+    await page.mouse.up(); await page.waitForTimeout(400); a = await look();
+    if (a.scrub || !a.back.seen || !a.bar.seen || !a.zin.seen) throw new Error(`after letting go of the time bar the buttons didn't all come back: ${JSON.stringify(a)}`);
     await page.click("#wsBack"); await settle(page);
-    if (!(await page.evaluate(() => document.getElementById("viewWs").hidden && !document.getElementById("viewFc").hidden))) throw new Error('"← Forecast" didn\'t go back to Forecast');
+    if (!(await page.evaluate(() => document.getElementById("viewWs").hidden && !document.getElementById("viewFc").hidden))) throw new Error("the ← didn't go back to Forecast");
   },
   // A pin dropped east of 180° asks Open-Meteo for a longitude in -180..180: 200°E goes out as -160.
   // A pin dragged with the mouse lands where it's let go (its flag is drawn over a copy of the map on the way, Oct 23).

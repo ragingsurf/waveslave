@@ -555,8 +555,16 @@ html.android .wsmap.fs .sh-scroll th{-webkit-backdrop-filter:none;backdrop-filte
    right edge) and the map tools, upright they stop above it. */
 @media (orientation:landscape){.wsmap.fs .sheet{left:calc(var(--ctryr,calc(42px + env(safe-area-inset-left))) + 10px);right:calc(52px + env(safe-area-inset-right))}}
 @media (orientation:portrait){.wsmap.fs:has(.sheet:not([hidden])) .wsctry{bottom:calc(52% + 16px + env(safe-area-inset-bottom))}}
-/* The ✕ back to Forecast glows amber (like the selected tab), set apart from the pink map tools. */
-.wsmap.fs #wsFs{margin-top:10px;border-color:#ffb347;background:#0a0f12;color:#ffb347;font-size:20px;text-shadow:0 0 6px rgba(255,140,0,.8);box-shadow:0 0 8px rgba(255,140,0,.4)}
+/* The way back to Forecast: a round amber ← top left, where people look for a way back, with the top buttons on the same row just right of it
+   (Bryan, Dec 30: people couldn't find the old ✕ under the zoom buttons or didn't know it meant back; then "just have the arrow"). */
+.wsmap .wsback{display:none}
+.wsmap.fs .wsback{position:absolute;z-index:6;top:calc(5px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border-radius:50%;border:2px solid #ffb347;background:#0a0f12;color:#ffb347;cursor:pointer;touch-action:manipulation;filter:drop-shadow(0 0 4px rgba(255,140,0,.6));box-shadow:0 0 10px rgba(255,140,0,.45),0 2px 10px rgba(0,0,0,.7)}
+.wsmap.fs .wsbar{left:calc(60px + env(safe-area-inset-left))}
+@media (min-width:900px) and (hover:hover){.wsmap.fs .wsback{width:46px;height:46px;top:calc(6px + env(safe-area-inset-top))}.wsmap.fs .wsbar{left:calc(68px + env(safe-area-inset-left))}}
+/* The full-screen map has no ⛶: dragging along the time bar fades every other button so the whole map shows, and letting go brings them back (Bryan, Dec 30). */
+.wsmap.fs #wsFs{display:none}
+.wsmap.fs :is(.wsback,.wsbar,.wsctry,.zoom,#wsPlay){transition:opacity .25s,visibility .25s}
+.wsmap.fs.scrub :is(.wsback,.wsbar,.wsctry,.zoom,#wsPlay){opacity:0;visibility:hidden}
 .wsmap.fs .zoom{top:calc(var(--barb,calc(40px + env(safe-area-inset-top))) + 16px);right:calc(8px + env(safe-area-inset-right))}
 .wsmap.fs .time{position:absolute;z-index:5;margin:0;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));bottom:calc(72px + env(safe-area-inset-bottom))}
 .wsmap.fs .tl{position:absolute;z-index:5;margin:0;left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));background:rgba(12,7,32,.88);box-shadow:0 -2px 14px rgba(0,0,0,.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
@@ -651,6 +659,7 @@ html.android .wsmap.fs .sh-scroll th{-webkit-backdrop-filter:none;backdrop-filte
   </div>
 
   <section class="panel wsmap" id="viewWs" hidden>
+    <button class="wsback" id="wsBack" aria-label="Back to Forecast" data-zh-aria-label="回到預報" data-ja-aria-label="予報に戻る" title="Back to Forecast" data-zh-title="回到預報" data-ja-title="予報に戻る"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 5l-7 7 7 7"/></svg></button>
     <div class="wsbar" id="wsLayers"><button data-o="wind" aria-pressed="true" data-zh="風" data-ja="風">Wind</button><button data-o="waves" aria-pressed="false" data-zh="浪" data-ja="波">Waves</button><button data-o="swell" aria-pressed="false" data-zh="湧浪" data-ja="うねり">Swell</button><button data-o="rain" aria-pressed="false" data-zh="雨" data-ja="雨">Rain</button><button data-p="iso" class="tog" aria-pressed="true" data-zh="氣壓" data-ja="気圧">Pressure</button></div>
     <div class="box" id="wsBox"><canvas id="wsBase"></canvas><canvas id="wsFx" aria-label="WaveSlave wind and wave map" data-zh-aria-label="WaveSlave 風浪地圖" data-ja-aria-label="WaveSlave 風と波の地図"></canvas><div class="wsctry" id="wsCtry" role="group" aria-label="Country" data-zh-aria-label="國家" data-ja-aria-label="国"></div><div class="zoom"><button id="wsIn" aria-label="Zoom in" data-zh-aria-label="放大" data-ja-aria-label="拡大">+</button><button id="wsOut" aria-label="Zoom out" data-zh-aria-label="縮小" data-ja-aria-label="縮小">−</button><button id="wsFs" aria-label="Full screen">⛶</button></div></div>
     <div class="time"><button id="wsPlay" aria-label="Play" data-zh-aria-label="播放" data-ja-aria-label="再生">▶</button><span id="wsTime">--</span><input type="range" id="wsSlider" min="0" max="0" value="0" aria-label="Forecast time" data-zh-aria-label="預報時間" data-ja-aria-label="予報時刻" hidden></div>
@@ -1285,8 +1294,8 @@ const WS = (() => {
     g.restore(); }
   // Map height from the visible screen, upright or sideways (the app frame can be taller than the screen, so the device size caps it).
   // Full screen: the map panel fills the screen (phones and tablets also ask the browser for real full screen). The map only shows full screen:
-  // ✕, Esc or leaving the browser's full screen all go back to Forecast.
-  let FS = false;
+  // "← Forecast", Esc or leaving the browser's full screen all go back to Forecast.
+  let FS = false, OPENED = null; // OPENED: the first open on a country's old map, as it was left (see size)
   // Where the map was last left (centre and zoom), so a page that loads with the map open (a reload) opens it there again instead of on the
   // country's old map. (Opened from Forecast, the map goes to the country's home view instead: see show.)
   // A country with parts keeps one view per part, so a Perth spot never opens on the east coast left from a Gold Coast one.
@@ -1302,10 +1311,10 @@ const WS = (() => {
   // On a computer the map just fills the browser window, so the taskbar and browser tabs stay put.
   const TRUEFS = matchMedia("(pointer: coarse)").matches;
   // win=false fills the window without asking the browser for full screen yet (the opening animation asks once it has finished: see goFull).
-  function setFs(on, win = true) { if (on === FS) return; FS = on; const sec = document.getElementById("viewWs"), b = document.getElementById("wsFs");
+  function setFs(on, win = true) { if (on === FS) return; FS = on; const sec = document.getElementById("viewWs");
     sec.classList.toggle("fs", FS); document.documentElement.style.overflow = FS ? "hidden" : "";
     // and the page doesn't zoom under the map either (Android browsers that pinch-zoom whatever touch-action says, Samsung Internet's included)
-    document.querySelector('meta[name="viewport"]').content = "width=device-width, initial-scale=1" + (FS ? ", maximum-scale=1" : ""); b.textContent = FS ? "✕" : "⛶"; b.setAttribute("aria-label", T(FS ? "Back to Forecast" : "Full screen"));
+    document.querySelector('meta[name="viewport"]').content = "width=device-width, initial-scale=1" + (FS ? ", maximum-scale=1" : ""); sec.classList.remove("scrub"); document.getElementById("wsFs").textContent = "⛶"; document.getElementById("wsFs").setAttribute("aria-label", T("Full screen"));
     try { if (FS && win && TRUEFS && sec.requestFullscreen && document.fullscreenEnabled) sec.requestFullscreen().catch(() => {}); else if (!FS && document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch(e) {}
     requestAnimationFrame(() => { if (sec.hidden) return; size(); parts.forEach(spawn); drawBase(); }); }
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && FS) setView("fc"); });
@@ -1329,8 +1338,11 @@ const WS = (() => {
     // Vietnam, Papua New Guinea, Vanuatu and Baja, which never had one) its home view.
     // A view another country left under the same key (Taiwan's and Japan's) doesn't open here, nor the old map: the home view does.
     if (z === 1) { const LAST = lastView(), mine = LAST && (!LAST.c || LAST.c === MC), k = mine && LAST.k > 0 ? LAST.k : 0, OLD = !LAST && MAPM.OLDBOX[MC];
-      if (k) { z = k*homeZ(HOME); cx = LAST.cx; cy = LAST.cy; offBars(); } else if (!OLD) { z = z0; cx = HV.cx; cy = HV.cy; } else { z = MC === "au" ? Math.max(MAPM.cover(OLD, W, H), z0) : MAPM.cover(OLD, W, H); [cx, cy] = MAPM.clampTo(OLD, W, H, z, HOME.cx, HOME.cy); offButtons(OLD); } }
-    else if (was) z = was*z0; clampView();
+      if (k) { z = k*homeZ(HOME); cx = LAST.cx; cy = LAST.cy; offBars(); } else if (!OLD) { z = z0; cx = HV.cx; cy = HV.cy; } else { z = MC === "au" ? Math.max(MAPM.cover(OLD, W, H), z0) : MAPM.cover(OLD, W, H); [cx, cy] = MAPM.clampTo(OLD, W, H, z, HOME.cx, HOME.cy); offButtons(OLD); OPENED = {B: OLD, cx, cy, z}; } }
+    // Later (the fonts in, so the tags and the home zoom change), the view keeps its zoom over home; a first open on the old map nobody has
+    // moved yet stays inside that map (Australia's could slip past its east edge when the fonts made its home zoom smaller).
+    else if (was) { const still = OPENED && OPENED.cx === cx && OPENED.cy === cy && OPENED.z === z; z = was*z0;
+      if (still) { z = Math.max(z, MAPM.cover(OPENED.B, W, H)); [cx, cy] = MAPM.clampTo(OPENED.B, W, H, z, cx, cy); OPENED = {B: OPENED.B, cx, cy, z}; } } clampView();
     if (parts.length) { const n = Math.min(4000, Math.round(W*H/260)); while (parts.length < n) { const p = {}; spawn(p); parts.push(p); } parts.length = n; } } // same streak density at any size, capped so big full screens stay smooth
   // The view stays inside the Pacific box, between the box filling the screen and ten times the country's home zoom.
   function clampView() { z = Math.max(zmin, Math.min(homeZ(HOME)*10, z)); [cx, cy] = MAPM.clampTo(MAPM.PBOX, W, H, z, cx, cy); }
@@ -1705,8 +1717,11 @@ const WS = (() => {
     el.innerHTML = days.map(x => `<div class="d${far(times[x.i0])?" far":""}" data-i0="${x.i0}" data-n="${x.n}" style="flex:${x.n}">${x.n >= 7 ? T(DOW[x.d.getUTCDay()]) : ""}<small>${x.n >= 8 ? x.d.getUTCDate() : ""}</small>${[6,12,18].map(h => { const j = times.slice(x.i0, x.i0+x.n).findIndex(t => new Date(t + viewTz()*36e5).getUTCHours() === h); return j < 0 ? "" : `<b style="left:${j/x.n*100}%"></b>`; }).join("")}</div>`).join("") + `<i class="m" id="wsTlM"></i>`;
     // While dragging, the marker rides under the finger and the map redraws at most once per screen frame (to the latest hour); letting go snaps the marker to that hour.
     const at = e => { const r = el.getBoundingClientRect(); TLF = Math.max(0, Math.min(1, (e.clientX - r.left)/r.width)); setT(Math.floor(TLF*times.length), true); };
-    el.onpointerdown = e => { el.setPointerCapture(e.pointerId); at(e); }; el.onpointermove = e => { if (el.hasPointerCapture(e.pointerId)) at(e); };
-    el.onpointerup = el.onpointercancel = () => { TLF = null; tlMark();
+    // A drag (not a tap) along it fades the other buttons (.scrub) so the whole map shows; letting go brings them back.
+    let x0 = null; const sec = document.getElementById("viewWs");
+    el.onpointerdown = e => { el.setPointerCapture(e.pointerId); x0 = e.clientX; at(e); };
+    el.onpointermove = e => { if (!el.hasPointerCapture(e.pointerId)) return; if (x0 != null && Math.abs(e.clientX - x0) > 6) { x0 = null; sec.classList.add("scrub"); } at(e); };
+    el.onpointerup = el.onpointercancel = () => { x0 = null; sec.classList.remove("scrub"); TLF = null; tlMark();
       setTimeout(() => { if (TLF == null && !tRaf && HC && HC.lite) { HC.key = ""; tDraw(); } }, 300); }; } // then the colours get their margin back for panning
   let TLF = null, tRaf = 0, tDay = -1;
   function tlMark() { const m = document.getElementById("wsTlM"); if (!m) return; m.style.left = (TLF != null ? TLF : (ti+0.5)/times.length)*100 + "%";
@@ -1792,7 +1807,7 @@ const WS = (() => {
     fx.addEventListener("gesturechange", e => { e.preventDefault(); if (P.size) return; const [x,y] = rel(e); zoomAt(e.scale/gsc, x, y, true); gsc = e.scale; });
     document.getElementById("wsIn").onclick = () => zoomBy(1.6);
     document.getElementById("wsOut").onclick = () => zoomBy(1/1.6);
-    document.getElementById("wsFs").onclick = () => setView("fc"); // ✕ leaves the map for Forecast (the map is only ever full screen)
+    document.getElementById("wsBack").onclick = () => setView("fc"); // "← Forecast" leaves the map for Forecast (the map is only ever full screen)
     built = true; }
   return {
     // still=true draws the map but holds its moving streaks until go(), so they don't compete with the opening animation for frames.
@@ -1821,7 +1836,7 @@ const WS = (() => {
     home(c) { unglide(); if (FS) keep(); MC = c; HOME = homeOf(c); HV = {cx: HOME.cx, cy: HOME.cy}; ctryOn(); if (built) refit(); cx = HV.cx; cy = HV.cy; if (built) { z = z0; clampView(); moved(); } else z = 1; },
     // After a language switch: day labels, an open forecast table and the map's own text.
     relang() { if (!built) return; timeline(); tlMark(); const el = document.getElementById("wsSheet"); if (!el.hidden) { if (SHEET) { const k = [cx, cy, z]; openSheet(SHEET); [cx, cy, z] = k; clampView(); } else if (PIN && PIN.open) showPin(); }
-      document.getElementById("wsFs").setAttribute("aria-label", T(FS ? "Back to Forecast" : "Full screen")); if (!document.getElementById("viewWs").hidden) { refit(); clampView(); drawBase(); } } };
+      document.getElementById("wsFs").setAttribute("aria-label", T("Full screen")); if (!document.getElementById("viewWs").hidden) { refit(); clampView(); drawBase(); } } };
 })();
 // ---- View tabs: Forecast or the WaveSlave map
 let VIEW="fc";

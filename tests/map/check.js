@@ -685,8 +685,8 @@ const CHECKS = {
     let a = await at(); if (a.MC !== "tw" || !near(a.cx, a.h.cx, 1e-6) || !near(a.cy, a.h.cy, 1e-6) || a.z !== a.h.z)
       throw new Error(`with Japan's view kept under waveslave-mapview, a link to Donghe opened the map on ${a.MC} at cx ${a.cx}, cy ${a.cy}, z ${a.z}, want Taiwan's home view cx ${a.h.cx}, cy ${a.h.cy}, z ${a.h.z}`);
     await page.evaluate(() => setWorld(false)); await settle(page); // Taiwan mode (the link to Hasaki turned World mode on) until Hawaii is picked
-    // To Forecast with ✕ (picking a country there with pick), then back with the Map tab: the map is on the picked country's home view.
-    const reopen = async (label, pick) => { await page.click("#wsFs"); await settle(page); if (pick) { await page.evaluate(pick); await settle(page); }
+    // To Forecast with ← Forecast (picking a country there with pick), then back with the Map tab: the map is on the picked country's home view.
+    const reopen = async (label, pick) => { await page.click("#wsBack"); await settle(page); if (pick) { await page.evaluate(pick); await settle(page); }
       await page.click('.tabs button[data-v="ws"]'); await page.waitForFunction(() => !document.getElementById("viewWs").hidden && document.getElementById("viewFc").hidden); await settle(page);
       a = await at(); if (a.MC !== a.cc || !near(a.cx, a.h.cx, 1e-6) || !near(a.cy, a.h.cy, 1e-6) || a.z !== a.h.z || !a.on || a.card || a.pin)
         throw new Error(`opened from Forecast on ${label} (${a.cur}), the map is on ${a.MC} at cx ${a.cx}, cy ${a.cy}, z ${a.z}${a.card ? " with a forecast card open" : ""}${a.pin ? " with a pin dropped" : ""}, want its home view cx ${a.h.cx}, cy ${a.h.cy}, z ${a.h.z}`); };
@@ -723,7 +723,7 @@ const CHECKS = {
     if (a.cc !== "tw" || a.MC !== "tw") throw new Error(`after setWorld(false) from Hawaii the page is on ${a.cur} and the map on ${a.MC}, want Taiwan`);
     // And the real switch: back on Forecast, a tap on the W in the logo turns World mode on, and another turns it off. The row opens 10px
     // under Forecast / Map and the spot picker moves down by that and the row's height; Taiwan mode closes it again, leaving no gap.
-    await page.click("#wsFs"); await settle(page); const at = (await shown()).picker;
+    await page.click("#wsBack"); await settle(page); const at = (await shown()).picker;
     if (Math.abs(at - 8) > 0.5) throw new Error(`in Taiwan mode the spot picker is ${at}px under Forecast / Map, want 8px (no gap kept for the countries)`);
     // Leaving World mode forgot the code (Bryan, Oct 21: ask often), so the W asks for it again, and Esc backs out still in Taiwan mode.
     await page.click("header .brand .w"); await page.waitForSelector("#wsPin"); a = await shown();
@@ -868,6 +868,27 @@ const CHECKS = {
     const drew = await page.evaluate(() => ({ h: document.getElementById("nowH1").textContent, facts: document.querySelectorAll("#nowFacts .fact").length,
       days: document.querySelectorAll("#days .day").length, chart: document.querySelectorAll("#chart path").length }));
     if (drew.h === "–" || !drew.facts || !drew.days || !drew.chart) throw new Error(`with the coach on and its backend unreachable the page didn't draw: ${JSON.stringify(drew)}`);
+  },
+  // The round ← sits top left on the full-screen map, on the top row clear of the top buttons, and takes the page back to Forecast (Bryan, Dec 30).
+  // There is no ⛶ there: a drag along the time bar fades the other buttons (the time bar and its label stay) so the whole map shows, and letting
+  // go brings them back; a tap on the time bar doesn't.
+  async backButton(open) {
+    const page = await open({ ...home("tw") });
+    const look = () => page.evaluate(() => { const r = s => { const e = document.querySelector(s), b = e.getBoundingClientRect(), cs = getComputedStyle(e); return { x: b.left, y: b.top, r: b.right, b: b.bottom, seen: cs.display !== "none" && cs.visibility === "visible" && +cs.opacity > 0.5 && b.width > 0 }; };
+      return { back: r("#wsBack"), bar: r("#wsLayers button"), zin: r("#wsIn"), fs: r("#wsFs"), tl: r("#wsTl"), time: r("#wsTime"), scrub: document.getElementById("viewWs").classList.contains("scrub") }; });
+    let a = await look();
+    if (!a.back.seen || a.back.x > 20 || a.back.y > 20) throw new Error(`the ← is at ${a.back.x},${a.back.y}${a.back.seen ? "" : " and hidden"}, want it showing top left`);
+    if (a.bar.y < a.back.b && a.bar.x < a.back.r) throw new Error(`the first top button at ${a.bar.x},${a.bar.y} overlaps the ← (right ${a.back.r}, bottom ${a.back.b})`);
+    if (a.fs.seen) throw new Error("the ⛶ button shows on the full-screen map, want it gone");
+    const tl = await page.locator("#wsTl").boundingBox(), y = tl.y + tl.height/2;
+    await page.mouse.click(tl.x + tl.width*0.3, y); await page.waitForTimeout(400); a = await look();
+    if (a.scrub || !a.back.seen || !a.zin.seen) throw new Error("a tap on the time bar faded the buttons, want only a drag to");
+    await page.mouse.move(tl.x + tl.width*0.2, y); await page.mouse.down(); await page.mouse.move(tl.x + tl.width*0.5, y, { steps: 5 }); await page.waitForTimeout(400); a = await look();
+    if (!a.scrub || a.back.seen || a.bar.seen || a.zin.seen || !a.tl.seen || !a.time.seen) throw new Error(`while dragging the time bar: ${JSON.stringify(a)}, want only the time bar and its label showing`);
+    await page.mouse.up(); await page.waitForTimeout(400); a = await look();
+    if (a.scrub || !a.back.seen || !a.bar.seen || !a.zin.seen) throw new Error(`after letting go of the time bar the buttons didn't all come back: ${JSON.stringify(a)}`);
+    await page.click("#wsBack"); await settle(page);
+    if (!(await page.evaluate(() => document.getElementById("viewWs").hidden && !document.getElementById("viewFc").hidden))) throw new Error("the ← didn't go back to Forecast");
   },
   // A pin dropped east of 180° asks Open-Meteo for a longitude in -180..180: 200°E goes out as -160.
   // A pin dragged with the mouse lands where it's let go (its flag is drawn over a copy of the map on the way, Oct 23).
